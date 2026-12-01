@@ -565,6 +565,47 @@
       text-align: center;
     }
 
+    /* Floating Garment Placement Bar */
+    .placement-bar {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      z-index: 10;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 4px 7px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      max-width: calc(100% - 28px);
+    }
+
+    .placement-bar.visible {
+      display: flex;
+    }
+
+    .placement-bar .btn {
+      padding: 3px 9px;
+      font-size: 11.5px;
+    }
+
+    .placement-bar .btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+
+    .placement-readout {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      padding: 0 4px;
+      white-space: nowrap;
+    }
+
     /* Floating On-Screen Split Nudge Bar (Touch & Desktop Friendly) */
     .nudge-bar {
       position: absolute;
@@ -738,6 +779,7 @@
         top: 8px;
         right: 8px;
         left: 8px;
+        flex-wrap: wrap;
         justify-content: space-between;
         padding: 4px 6px;
       }
@@ -748,6 +790,22 @@
       }
       .canvas-toolbar .btn {
         min-height: 34px;
+      }
+      .placement-bar {
+        top: auto;
+        bottom: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 8px;
+        gap: 5px;
+        transition: bottom 0.15s ease;
+      }
+      .canvas-wrap.nudge-open .placement-bar {
+        bottom: 62px;
+      }
+      .placement-bar .btn {
+        min-height: 34px;
+        padding: 4px 9px;
       }
       .stage-bar {
         padding: 0 10px;
@@ -1044,13 +1102,27 @@
         </div>
 
         <div class="canvas-wrap" id="canvasWrap">
+          <div class="placement-bar" id="placementBar" role="toolbar" aria-label="Garment Placement Controls">
+            <button type="button" class="btn btn-sm active" id="btnMoveDesign" aria-pressed="true" title="Toggle dragging the design on the garment">Move Design</button>
+            <button type="button" class="btn btn-sm" id="btnCenterDesign" title="Reset design to center of garment">Center</button>
+            <span class="placement-readout" id="placementReadout">Centered</span>
+          </div>
+
           <div class="canvas-toolbar" aria-label="Workspace View Controls">
-            <select id="selectGarment" title="Garment Size Reference Overlay">
+            <select id="selectGarment" title="Garment Size Reference Overlay" aria-label="Garment Overlay">
               <option value="none" selected>Garment: None</option>
-              <option value="tshirt">Adult T-Shirt (20&Prime;&times;28&Prime;)</option>
-              <option value="hoodie">Hoodie Back (22&Prime;&times;27&Prime;)</option>
-              <option value="tote">Tote Bag (15&Prime;&times;16&Prime;)</option>
+              <option value="tshirt">T-Shirt</option>
+              <option value="longsleeve">Long Sleeve Tee</option>
+              <option value="hoodie_front">Hoodie (Front)</option>
+              <option value="hoodie_back">Hoodie (Back)</option>
+              <option value="crewneck">Crewneck Sweatshirt</option>
+              <option value="tank">Tank Top</option>
+              <option value="youth_tshirt">Youth T-Shirt</option>
+              <option value="tote">Tote Bag</option>
+              <option value="apron">Apron</option>
+              <option value="pillow">Throw Pillow</option>
             </select>
+            <select id="selectGarmentSize" title="Garment Size" aria-label="Garment Size" style="display: none;"></select>
             <button type="button" class="btn btn-sm" id="btnZoomOut" title="Zoom Out" style="padding: 3px 8px;">&minus;</button>
             <span class="zoom-readout" id="zoomReadout">100%</span>
             <button type="button" class="btn btn-sm" id="btnZoomIn" title="Zoom In" style="padding: 3px 8px;">+</button>
@@ -1070,7 +1142,7 @@
         </div>
 
         <div class="stage-hint">
-          <span>Pinch or scroll to zoom &bull; Drag empty space to pan &bull; Top-left checkboxes = Include/skip page</span>
+          <span>Pinch or scroll to zoom &bull; Drag design to position on garment (Shift = free) &bull; Drag empty space to pan &bull; Top-left checkboxes = Include/skip page</span>
           <span>Selected split: <strong>Arrow Keys</strong> nudge (Shift = 5&times;) &bull; <strong>Delete</strong> removes</span>
         </div>
       </main>
@@ -1088,6 +1160,9 @@
          ======================================================================= */
       const CM_PER_INCH = 2.54;
       const MIN_TILE_IN = 0.5;
+      const MIN_ZOOM = 0.1;
+      const MAX_ZOOM = 8.0;
+      const SNAP_TOLERANCE_IN = 0.2;
       const STORAGE_KEY = "stencil_splitter_prefs_v1";
 
       const PAPER_SIZES = {
@@ -1098,11 +1173,115 @@
         a3:      { name: "A3", width: 297 / 25.4, height: 420 / 25.4 }
       };
 
-      const GARMENT_OVERLAYS = {
-        none:   null,
-        tshirt: { label: "Adult T-Shirt", wIn: 20, hIn: 28, type: "tshirt" },
-        hoodie: { label: "Hoodie Back", wIn: 22, hIn: 27, type: "hoodie" },
-        tote:   { label: "Tote Bag", wIn: 15, hIn: 16, type: "tote" }
+      const TEE_SIZES = {
+        XS:  { label: "XS",  wIn: 16.5, hIn: 27 },
+        S:   { label: "S",   wIn: 18,   hIn: 28 },
+        M:   { label: "M",   wIn: 20,   hIn: 29 },
+        L:   { label: "L",   wIn: 22,   hIn: 30 },
+        XL:  { label: "XL",  wIn: 24,   hIn: 31 },
+        "2XL": { label: "2XL", wIn: 26, hIn: 32 },
+        "3XL": { label: "3XL", wIn: 28, hIn: 33 }
+      };
+
+      const FLEECE_SIZES = {
+        XS:  { label: "XS",  wIn: 19, hIn: 26 },
+        S:   { label: "S",   wIn: 20, hIn: 27 },
+        M:   { label: "M",   wIn: 22, hIn: 28 },
+        L:   { label: "L",   wIn: 24, hIn: 29 },
+        XL:  { label: "XL",  wIn: 26, hIn: 30 },
+        "2XL": { label: "2XL", wIn: 28, hIn: 31 },
+        "3XL": { label: "3XL", wIn: 30, hIn: 32 }
+      };
+
+      const GARMENT_CATALOG = {
+        tshirt: {
+          label: "T-Shirt",
+          type: "tshirt",
+          defaultSize: "L",
+          sizes: TEE_SIZES
+        },
+        longsleeve: {
+          label: "Long Sleeve Tee",
+          type: "longsleeve",
+          defaultSize: "L",
+          sizes: TEE_SIZES
+        },
+        hoodie_front: {
+          label: "Hoodie (Front)",
+          type: "hoodie_front",
+          defaultSize: "L",
+          sizes: FLEECE_SIZES
+        },
+        hoodie_back: {
+          label: "Hoodie (Back)",
+          type: "hoodie_back",
+          defaultSize: "L",
+          sizes: FLEECE_SIZES
+        },
+        crewneck: {
+          label: "Crewneck Sweatshirt",
+          type: "crewneck",
+          defaultSize: "L",
+          sizes: FLEECE_SIZES
+        },
+        tank: {
+          label: "Tank Top",
+          type: "tank",
+          defaultSize: "L",
+          sizes: {
+            XS:  { label: "XS",  wIn: 16,   hIn: 26 },
+            S:   { label: "S",   wIn: 17.5, hIn: 27 },
+            M:   { label: "M",   wIn: 19.5, hIn: 28 },
+            L:   { label: "L",   wIn: 21.5, hIn: 29 },
+            XL:  { label: "XL",  wIn: 23.5, hIn: 30 },
+            "2XL": { label: "2XL", wIn: 25.5, hIn: 31 }
+          }
+        },
+        youth_tshirt: {
+          label: "Youth T-Shirt",
+          type: "youth_tshirt",
+          defaultSize: "YM",
+          sizes: {
+            YXS: { label: "YXS", wIn: 14, hIn: 18 },
+            YS:  { label: "YS",  wIn: 16, hIn: 20.5 },
+            YM:  { label: "YM",  wIn: 17, hIn: 22 },
+            YL:  { label: "YL",  wIn: 18, hIn: 24 },
+            YXL: { label: "YXL", wIn: 19, hIn: 26 }
+          }
+        },
+        tote: {
+          label: "Tote Bag",
+          type: "tote",
+          defaultSize: "Standard",
+          sizes: {
+            S:        { label: "S",        wIn: 12, hIn: 13 },
+            Standard: { label: "Standard", wIn: 15, hIn: 16 },
+            L:        { label: "L",        wIn: 18, hIn: 16 },
+            XL:       { label: "XL",       wIn: 20, hIn: 18 }
+          }
+        },
+        apron: {
+          label: "Apron",
+          type: "apron",
+          defaultSize: "Standard",
+          sizes: {
+            Youth:    { label: "Youth",    wIn: 18, hIn: 24 },
+            Standard: { label: "Standard", wIn: 22, hIn: 30 },
+            Long:     { label: "Long",     wIn: 26, hIn: 34 }
+          }
+        },
+        pillow: {
+          label: "Throw Pillow",
+          type: "pillow",
+          defaultSize: "18x18",
+          sizes: {
+            "14x14": { label: "14×14", wIn: 14, hIn: 14 },
+            "16x16": { label: "16×16", wIn: 16, hIn: 16 },
+            "18x18": { label: "18×18", wIn: 18, hIn: 18 },
+            "20x20": { label: "20×20", wIn: 20, hIn: 20 },
+            "24x24": { label: "24×24", wIn: 24, hIn: 24 }
+          }
+        }
       };
 
       /* =======================================================================
@@ -1144,11 +1323,15 @@
         compressEmail: false,
         disabledTiles: new Set(),
 
-        // Workspace view (Zoom, Pan, Garment Overlay)
+        // Workspace view (Zoom, Pan, Garment Overlay & Placement)
         zoom: 1.0,
         panX: 0,
         panY: 0,
         garmentOverlay: "none",
+        garmentSize: "L",
+        designOffsetXIn: 0,
+        designOffsetYIn: 0,
+        moveDesignMode: true,
 
         // Interactive canvas state
         selectedSplit: null,
@@ -1156,6 +1339,7 @@
         hoverCheckbox: null,
         tileCheckboxes: [],
         dragging: null,
+        draggingDesign: null,
         panning: null,
         pinch: null,
         nudgeFast: false,
@@ -1226,6 +1410,11 @@
         toggleCompress: document.getElementById("toggleCompress"),
 
         selectGarment: document.getElementById("selectGarment"),
+        selectGarmentSize: document.getElementById("selectGarmentSize"),
+        placementBar: document.getElementById("placementBar"),
+        btnMoveDesign: document.getElementById("btnMoveDesign"),
+        btnCenterDesign: document.getElementById("btnCenterDesign"),
+        placementReadout: document.getElementById("placementReadout"),
         btnZoomOut: document.getElementById("btnZoomOut"),
         btnZoomIn: document.getElementById("btnZoomIn"),
         btnZoomFit: document.getElementById("btnZoomFit"),
@@ -1261,7 +1450,8 @@
             showCalibration: state.showCalibration,
             includeCoverPage: state.includeCoverPage,
             compressEmail: state.compressEmail,
-            garmentOverlay: state.garmentOverlay
+            garmentOverlay: state.garmentOverlay,
+            garmentSize: state.garmentSize
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
         } catch (err) {
@@ -1312,13 +1502,23 @@
             state.compressEmail = prefs.compressEmail;
             els.toggleCompress.checked = prefs.compressEmail;
           }
-          if (prefs.garmentOverlay && Object.prototype.hasOwnProperty.call(GARMENT_OVERLAYS, prefs.garmentOverlay)) {
-            state.garmentOverlay = prefs.garmentOverlay;
-            els.selectGarment.value = prefs.garmentOverlay;
+          if (prefs.garmentOverlay) {
+            const migratedKey = prefs.garmentOverlay === "hoodie" ? "hoodie_back" : prefs.garmentOverlay;
+            if (migratedKey === "none" || Object.prototype.hasOwnProperty.call(GARMENT_CATALOG, migratedKey)) {
+              state.garmentOverlay = migratedKey;
+              els.selectGarment.value = migratedKey;
+            }
+          }
+          if (typeof prefs.garmentSize === "string" && state.garmentOverlay !== "none") {
+            const entry = GARMENT_CATALOG[state.garmentOverlay];
+            if (entry && Object.prototype.hasOwnProperty.call(entry.sizes, prefs.garmentSize)) {
+              state.garmentSize = prefs.garmentSize;
+            }
           }
         } catch (err) {
           // Ignore malformed or restricted storage
         }
+        populateGarmentSizeOptions();
       }
 
       /* =======================================================================
@@ -1391,6 +1591,73 @@
           return { w: base.height, h: base.width, name: base.name };
         }
         return { w: base.width, h: base.height, name: base.name };
+      }
+
+      function getActiveGarment() {
+        if (state.garmentOverlay === "none") return null;
+        const entry = GARMENT_CATALOG[state.garmentOverlay];
+        if (!entry) return null;
+        const sizeKey = Object.prototype.hasOwnProperty.call(entry.sizes, state.garmentSize)
+          ? state.garmentSize
+          : entry.defaultSize;
+        const size = entry.sizes[sizeKey];
+        return {
+          key: state.garmentOverlay,
+          label: entry.label,
+          type: entry.type,
+          sizeKey,
+          sizeLabel: size.label,
+          wIn: size.wIn,
+          hIn: size.hIn
+        };
+      }
+
+      function getGarmentBoundsIn(garment) {
+        if (!garment) return null;
+        const { wIn, hIn, type } = garment;
+        let totalWIn = wIn;
+        let topExtraIn = 0;
+
+        if (type === "tshirt" || type === "youth_tshirt") {
+          totalWIn = wIn * 1.56;
+        } else if (type === "longsleeve" || type === "crewneck") {
+          totalWIn = wIn * 1.88;
+        } else if (type === "hoodie_front" || type === "hoodie_back") {
+          totalWIn = wIn * 1.88;
+          topExtraIn = hIn * 0.22;
+        } else if (type === "tote") {
+          topExtraIn = hIn * 0.22;
+        } else if (type === "apron") {
+          totalWIn = wIn * 1.28;
+          topExtraIn = hIn * 0.16;
+        }
+
+        const totalHIn = hIn + 2 * Math.max(topExtraIn, 1.5);
+        return { totalWIn, totalHIn, topExtraIn };
+      }
+
+      function populateGarmentSizeOptions() {
+        const select = els.selectGarmentSize;
+        if (state.garmentOverlay === "none" || !GARMENT_CATALOG[state.garmentOverlay]) {
+          select.style.display = "none";
+          select.innerHTML = "";
+          return;
+        }
+        const entry = GARMENT_CATALOG[state.garmentOverlay];
+        if (!Object.prototype.hasOwnProperty.call(entry.sizes, state.garmentSize)) {
+          state.garmentSize = entry.defaultSize;
+        }
+        select.innerHTML = "";
+        for (const [sizeKey, sz] of Object.entries(entry.sizes)) {
+          const opt = document.createElement("option");
+          opt.value = sizeKey;
+          const wVal = Number(toDisplayUnit(sz.wIn).toFixed(1));
+          const hVal = Number(toDisplayUnit(sz.hIn).toFixed(1));
+          opt.textContent = `${sz.label} (${wVal}×${hVal} ${state.unit})`;
+          select.appendChild(opt);
+        }
+        select.value = state.garmentSize;
+        select.style.display = "";
       }
 
       /**
@@ -1812,6 +2079,8 @@
         state.zoom = 1.0;
         state.panX = 0;
         state.panY = 0;
+        state.designOffsetXIn = 0;
+        state.designOffsetYIn = 0;
 
         els.toggleMirror.checked = false;
         els.btnRotate.disabled = false;
@@ -1978,6 +2247,7 @@
           els.statSelected.textContent = `${axis === "v" ? "Vertical" : "Horizontal"} #${index + 1} @ ${formatDim(pos)}`;
 
           els.nudgeBar.classList.add("visible");
+          els.canvasWrap.classList.add("nudge-open");
           els.nudgeInfo.textContent = `${axis === "v" ? "V" : "H"} #${index + 1} • ${formatDim(pos)}`;
           els.btnNudgePrev.innerHTML = axis === "v" ? "&#9664;" : "&#9650;";
           els.btnNudgeNext.innerHTML = axis === "v" ? "&#9654;" : "&#9660;";
@@ -1986,6 +2256,28 @@
         } else {
           els.statSelected.textContent = "None";
           els.nudgeBar.classList.remove("visible");
+          els.canvasWrap.classList.remove("nudge-open");
+        }
+
+        const showPlacement = Boolean(state.image && state.garmentOverlay !== "none");
+        els.placementBar.classList.toggle("visible", showPlacement);
+        if (showPlacement) {
+          els.btnMoveDesign.classList.toggle("active", state.moveDesignMode);
+          els.btnMoveDesign.setAttribute("aria-pressed", state.moveDesignMode ? "true" : "false");
+          const isCentered = Math.abs(state.designOffsetXIn) < 0.01 && Math.abs(state.designOffsetYIn) < 0.01;
+          els.btnCenterDesign.disabled = isCentered;
+          if (isCentered) {
+            els.placementReadout.textContent = "Centered";
+          } else {
+            const fmtSigned = (inches) => {
+              const val = toDisplayUnit(inches);
+              const rounded = Math.abs(val) < 0.05 ? 0 : val;
+              const sign = rounded > 0 ? "+" : (rounded < 0 ? "-" : "");
+              const suffix = state.unit === "cm" ? " cm" : "″";
+              return `${sign}${Math.abs(rounded).toFixed(1)}${suffix}`;
+            };
+            els.placementReadout.textContent = `X: ${fmtSigned(state.designOffsetXIn)} Y: ${fmtSigned(state.designOffsetYIn)}`;
+          }
         }
       }
 
@@ -2042,19 +2334,34 @@
         const padBottom = 36;
         const availW = Math.max(80, cw - padLeft - padRight);
         const availH = Math.max(80, ch - padTop - padBottom);
-        const fitScale = Math.min(availW / state.widthIn, availH / state.heightIn);
+        const garment = getActiveGarment();
+        const bounds = garment ? getGarmentBoundsIn(garment) : null;
+        const frameWIn = bounds ? Math.max(state.widthIn, bounds.totalWIn) : state.widthIn;
+        const frameHIn = bounds ? Math.max(state.heightIn, bounds.totalHIn) : state.heightIn;
+        const fitScale = Math.min(availW / frameWIn, availH / frameHIn);
         const scale = fitScale * state.zoom;
         const drawW = state.widthIn * scale;
         const drawH = state.heightIn * scale;
-        const originX = padLeft + (availW - drawW) / 2 + state.panX;
-        const originY = padTop + (availH - drawH) / 2 + state.panY;
+
+        let originX;
+        let originY;
+        let garmentCenterX = 0;
+        let garmentCenterY = 0;
+        if (garment) {
+          garmentCenterX = padLeft + availW / 2 + state.panX;
+          garmentCenterY = padTop + availH / 2 + state.panY;
+          originX = garmentCenterX + state.designOffsetXIn * scale - drawW / 2;
+          originY = garmentCenterY + state.designOffsetYIn * scale - drawH / 2;
+        } else {
+          originX = padLeft + (availW - drawW) / 2 + state.panX;
+          originY = padTop + (availH - drawH) / 2 + state.panY;
+        }
 
         state.layout = { originX, originY, drawW, drawH, scale, fitScale };
 
         // Optional Garment Size Reference Overlay behind artwork
-        const garment = GARMENT_OVERLAYS[state.garmentOverlay];
         if (garment) {
-          drawGarmentOverlay(garment, originX + drawW / 2, originY + drawH / 2, scale);
+          drawGarmentOverlay(garment, garmentCenterX, garmentCenterY, scale);
         }
 
         // White artboard backdrop with elevation shadow
@@ -2262,6 +2569,54 @@
 
         // 4. Physical Rulers
         drawRulers(originX, originY, drawW, drawH, scale);
+
+        // 5. Garment Center Alignment Guides & Top-Offset Badge during Design Drag
+        if (garment && state.draggingDesign) {
+          const gw = garment.wIn * scale;
+          const gh = garment.hIn * scale;
+          const gLeft = garmentCenterX - gw / 2;
+          const gRight = garmentCenterX + gw / 2;
+          const gTop = garmentCenterY - gh / 2;
+          const gBottom = garmentCenterY + gh / 2;
+
+          ctx.save();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([5, 4]);
+          if (state.designOffsetXIn === 0) {
+            ctx.beginPath();
+            ctx.moveTo(garmentCenterX, gTop - 12);
+            ctx.lineTo(garmentCenterX, gBottom + 12);
+            ctx.stroke();
+          }
+          if (state.designOffsetYIn === 0) {
+            ctx.beginPath();
+            ctx.moveTo(gLeft - 12, garmentCenterY);
+            ctx.lineTo(gRight + 12, garmentCenterY);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+
+          const distFromTopIn = garment.hIn / 2 + state.designOffsetYIn - state.heightIn / 2;
+          const badgeText = `Top: ${formatDim(distFromTopIn, 1)}`;
+          ctx.font = "700 11px monospace";
+          const tw = ctx.measureText(badgeText).width + 14;
+          const th = 20;
+          const bx = garmentCenterX - tw / 2;
+          const by = gTop + 8;
+          ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.75)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          drawRoundedRectPath(bx, by, tw, th, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#e0f2fe";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(badgeText, garmentCenterX, by + th / 2 + 0.5);
+          ctx.restore();
+        }
       }
 
       function drawPreviewHatch(rx, ry, rw, rh) {
@@ -2285,11 +2640,13 @@
         const gw = garment.wIn * scale;
         const gh = garment.hIn * scale;
         const left = cx - gw / 2;
+        const right = cx + gw / 2;
         const top = cy - gh / 2;
+        const bottom = cy + gh / 2;
 
         ctx.save();
         ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.48)";
         ctx.lineWidth = 1.5;
         ctx.setLineDash([6, 5]);
         ctx.beginPath();
@@ -2301,7 +2658,84 @@
           ctx.moveTo(cx - handleW / 2, top);
           ctx.quadraticCurveTo(cx - handleW / 2, top - handleH, cx, top - handleH);
           ctx.quadraticCurveTo(cx + handleW / 2, top - handleH, cx + handleW / 2, top);
+        } else if (garment.type === "pillow") {
+          drawRoundedRectPath(left, top, gw, gh, 14);
+        } else if (garment.type === "tank") {
+          const strapW = gw * 0.14;
+          const neckW = gw * 0.36;
+          const neckDip = gh * 0.14;
+          const shoulderDrop = gh * 0.03;
+          const armholeDrop = gh * 0.28;
+          const armInset = gw * 0.05;
+
+          ctx.moveTo(cx - neckW / 2, top);
+          ctx.quadraticCurveTo(cx, top + neckDip, cx + neckW / 2, top);
+          ctx.lineTo(cx + neckW / 2 + strapW, top + shoulderDrop);
+          ctx.quadraticCurveTo(right - armInset, top + armholeDrop * 0.6, right, top + armholeDrop);
+          ctx.lineTo(right, bottom);
+          ctx.lineTo(left, bottom);
+          ctx.lineTo(left, top + armholeDrop);
+          ctx.quadraticCurveTo(left + armInset, top + armholeDrop * 0.6, cx - neckW / 2 - strapW, top + shoulderDrop);
+          ctx.closePath();
+        } else if (garment.type === "apron") {
+          const bibW = gw * 0.44;
+          const bibH = gh * 0.28;
+          const strapH = gh * 0.16;
+          const waistY = top + bibH + gh * 0.06;
+
+          // Bib + skirt
+          ctx.moveTo(cx - bibW / 2, top);
+          ctx.lineTo(cx + bibW / 2, top);
+          ctx.quadraticCurveTo(cx + bibW / 2, waistY, right, waistY);
+          ctx.lineTo(right, bottom);
+          ctx.lineTo(left, bottom);
+          ctx.lineTo(left, waistY);
+          ctx.quadraticCurveTo(cx - bibW / 2, waistY, cx - bibW / 2, top);
+          ctx.closePath();
+
+          // Neck strap loop
+          ctx.moveTo(cx - bibW * 0.32, top);
+          ctx.quadraticCurveTo(cx - bibW * 0.3, top - strapH, cx, top - strapH);
+          ctx.quadraticCurveTo(cx + bibW * 0.3, top - strapH, cx + bibW * 0.32, top);
+
+          // Waist ties
+          const tieOut = gw * 0.14;
+          ctx.moveTo(left, waistY);
+          ctx.lineTo(left - tieOut, waistY + gh * 0.06);
+          ctx.moveTo(right, waistY);
+          ctx.lineTo(right + tieOut, waistY + gh * 0.06);
+        } else if (garment.type === "longsleeve" || garment.type === "crewneck" || garment.type === "hoodie_front" || garment.type === "hoodie_back") {
+          const sleeveOut = gw * 0.44;
+          const sleeveDrop = gh * 0.48;
+          const cuffLen = gh * 0.09;
+          const neckW = gw * 0.32;
+          const neckDip = garment.type === "hoodie_front" ? gh * 0.09 : (garment.type === "hoodie_back" ? gh * 0.05 : gh * 0.07);
+          const bodyTop = top + gh * 0.05;
+          const armUnderY = top + gh * 0.27;
+
+          ctx.moveTo(cx - neckW / 2, top);
+          ctx.quadraticCurveTo(cx, top + neckDip, cx + neckW / 2, top);
+          ctx.lineTo(right, bodyTop);
+          ctx.lineTo(right + sleeveOut, top + sleeveDrop);
+          ctx.lineTo(right + sleeveOut - gw * 0.09, top + sleeveDrop + cuffLen);
+          ctx.lineTo(right, armUnderY);
+          ctx.lineTo(right, bottom);
+          ctx.lineTo(left, bottom);
+          ctx.lineTo(left, armUnderY);
+          ctx.lineTo(left - sleeveOut + gw * 0.09, top + sleeveDrop + cuffLen);
+          ctx.lineTo(left - sleeveOut, top + sleeveDrop);
+          ctx.lineTo(left, bodyTop);
+          ctx.closePath();
+
+          if (garment.type === "hoodie_front" || garment.type === "hoodie_back") {
+            const hoodW = gw * 0.42;
+            const hoodH = gh * 0.22;
+            ctx.moveTo(cx - neckW / 2, top);
+            ctx.quadraticCurveTo(cx - hoodW / 2, top - hoodH, cx, top - hoodH);
+            ctx.quadraticCurveTo(cx + hoodW / 2, top - hoodH, cx + neckW / 2, top);
+          }
         } else {
+          // T-Shirt & Youth T-Shirt
           const sleeveW = gw * 0.28;
           const sleeveDrop = gh * 0.24;
           const neckW = gw * 0.34;
@@ -2310,12 +2744,12 @@
 
           ctx.moveTo(cx - neckW / 2, top);
           ctx.quadraticCurveTo(cx, top + neckDip, cx + neckW / 2, top);
-          ctx.lineTo(left + gw, bodyTop);
-          ctx.lineTo(left + gw + sleeveW, top + sleeveDrop);
-          ctx.lineTo(left + gw + sleeveW * 0.58, top + sleeveDrop + gh * 0.14);
-          ctx.lineTo(left + gw, top + sleeveDrop + gh * 0.08);
-          ctx.lineTo(left + gw, top + gh);
-          ctx.lineTo(left, top + gh);
+          ctx.lineTo(right, bodyTop);
+          ctx.lineTo(right + sleeveW, top + sleeveDrop);
+          ctx.lineTo(right + sleeveW * 0.58, top + sleeveDrop + gh * 0.14);
+          ctx.lineTo(right, top + sleeveDrop + gh * 0.08);
+          ctx.lineTo(right, bottom);
+          ctx.lineTo(left, bottom);
           ctx.lineTo(left, top + sleeveDrop + gh * 0.08);
           ctx.lineTo(left - sleeveW * 0.58, top + sleeveDrop + gh * 0.14);
           ctx.lineTo(left - sleeveW, top + sleeveDrop);
@@ -2325,16 +2759,47 @@
 
         ctx.fill();
         ctx.stroke();
+
+        // Subtle interior garment details (seam lines, pockets, hood drape, ribbing)
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        if (garment.type === "pillow") {
+          const inset = Math.min(gw, gh) * 0.07;
+          drawRoundedRectPath(left + inset, top + inset, gw - inset * 2, gh - inset * 2, 10);
+        } else if (garment.type === "hoodie_front") {
+          const pocketTopW = gw * 0.44;
+          const pocketBotW = gw * 0.58;
+          const pocketTop = bottom - gh * 0.26;
+          const pocketBot = bottom - gh * 0.06;
+          ctx.moveTo(cx - pocketTopW / 2, pocketTop);
+          ctx.lineTo(cx + pocketTopW / 2, pocketTop);
+          ctx.lineTo(cx + pocketBotW / 2, pocketTop + (pocketBot - pocketTop) * 0.45);
+          ctx.lineTo(cx + pocketBotW / 2, pocketBot);
+          ctx.lineTo(cx - pocketBotW / 2, pocketBot);
+          ctx.lineTo(cx - pocketBotW / 2, pocketTop + (pocketBot - pocketTop) * 0.45);
+          ctx.closePath();
+        } else if (garment.type === "hoodie_back") {
+          const drapeW = gw * 0.42;
+          ctx.moveTo(cx - drapeW / 2, top + gh * 0.02);
+          ctx.quadraticCurveTo(cx, top + gh * 0.18, cx + drapeW / 2, top + gh * 0.02);
+        } else if (garment.type === "crewneck") {
+          const hemY = bottom - gh * 0.05;
+          ctx.moveTo(left, hemY);
+          ctx.lineTo(right, hemY);
+        }
+        ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = "rgba(148, 163, 184, 0.78)";
+        ctx.fillStyle = "rgba(148, 163, 184, 0.82)";
         ctx.font = "600 11px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.fillText(
-          `${garment.label} (${formatDim(garment.wIn, 1)} × ${formatDim(garment.hIn, 1)})`,
+          `${garment.label} ${garment.sizeLabel} (${formatDim(garment.wIn, 1)} × ${formatDim(garment.hIn, 1)})`,
           cx,
-          top + gh + 8
+          bottom + 8
         );
         ctx.restore();
       }
@@ -2445,6 +2910,12 @@
         return null;
       }
 
+      function hitTestDesign(px, py) {
+        if (!state.layout) return false;
+        const { originX, originY, drawW, drawH } = state.layout;
+        return px >= originX && px <= originX + drawW && py >= originY && py <= originY + drawH;
+      }
+
       function nudgeSelectedSplit(direction, fastOverride) {
         if (!state.selectedSplit) return;
         const { axis, index } = state.selectedSplit;
@@ -2488,21 +2959,39 @@
           };
           updateUI();
           drawPreview();
-        } else {
+          return;
+        }
+
+        if (state.garmentOverlay !== "none" && state.moveDesignMode && hitTestDesign(pt.x, pt.y)) {
           if (state.selectedSplit) {
             state.selectedSplit = null;
             updateUI();
           }
           evt.preventDefault();
-          state.panning = {
+          state.draggingDesign = {
             startX: pt.x,
             startY: pt.y,
-            origPanX: state.panX,
-            origPanY: state.panY
+            origOffsetXIn: state.designOffsetXIn,
+            origOffsetYIn: state.designOffsetYIn
           };
           els.canvas.style.cursor = "grabbing";
           drawPreview();
+          return;
         }
+
+        if (state.selectedSplit) {
+          state.selectedSplit = null;
+          updateUI();
+        }
+        evt.preventDefault();
+        state.panning = {
+          startX: pt.x,
+          startY: pt.y,
+          origPanX: state.panX,
+          origPanY: state.panY
+        };
+        els.canvas.style.cursor = "grabbing";
+        drawPreview();
       }
 
       function onTouchStart(evt) {
@@ -2510,6 +2999,7 @@
         if (evt.touches.length === 2) {
           evt.preventDefault();
           state.dragging = null;
+          state.draggingDesign = null;
           state.panning = null;
           const m = getTouchMetrics(evt.touches);
           state.pinch = {
@@ -2532,7 +3022,7 @@
         if (evt.touches.length === 2 && state.pinch) {
           evt.preventDefault();
           const m = getTouchMetrics(evt.touches);
-          const nextZoom = Math.max(0.5, Math.min(5.0, state.pinch.startZoom * (m.dist / state.pinch.startDist)));
+          const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.pinch.startZoom * (m.dist / state.pinch.startDist)));
           const ratio = nextZoom / state.pinch.startZoom;
           const dpr = window.devicePixelRatio || 1;
           const cx = els.canvas.width / dpr / 2;
@@ -2578,6 +3068,22 @@
           return;
         }
 
+        if (state.draggingDesign) {
+          evt.preventDefault();
+          const scale = state.layout.scale;
+          let nextX = state.draggingDesign.origOffsetXIn + (pt.x - state.draggingDesign.startX) / scale;
+          let nextY = state.draggingDesign.origOffsetYIn + (pt.y - state.draggingDesign.startY) / scale;
+          if (!evt.shiftKey) {
+            if (Math.abs(nextX) <= SNAP_TOLERANCE_IN) nextX = 0;
+            if (Math.abs(nextY) <= SNAP_TOLERANCE_IN) nextY = 0;
+          }
+          state.designOffsetXIn = nextX;
+          state.designOffsetYIn = nextY;
+          updateUI();
+          drawPreview();
+          return;
+        }
+
         if (state.panning) {
           evt.preventDefault();
           state.panX = state.panning.origPanX + (pt.x - state.panning.startX);
@@ -2605,6 +3111,8 @@
         state.hoverSplit = hit;
         if (hit) {
           els.canvas.style.cursor = hit.axis === "v" ? "col-resize" : "row-resize";
+        } else if (state.garmentOverlay !== "none" && state.moveDesignMode && hitTestDesign(pt.x, pt.y)) {
+          els.canvas.style.cursor = "move";
         } else {
           els.canvas.style.cursor = state.zoom > 1.01 ? "grab" : "default";
         }
@@ -2616,6 +3124,11 @@
           state.dragging = null;
           drawPreview();
         }
+        if (state.draggingDesign) {
+          state.draggingDesign = null;
+          els.canvas.style.cursor = state.moveDesignMode ? "move" : (state.zoom > 1.01 ? "grab" : "default");
+          drawPreview();
+        }
         if (state.panning) {
           state.panning = null;
           els.canvas.style.cursor = state.zoom > 1.01 ? "grab" : "default";
@@ -2623,7 +3136,7 @@
       }
 
       function setZoom(newZoom, pivotCanvasX, pivotCanvasY) {
-        const clamped = Math.max(0.5, Math.min(5.0, newZoom));
+        const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
         if (state.layout && Number.isFinite(pivotCanvasX) && Number.isFinite(pivotCanvasY)) {
           const oldScale = state.layout.scale;
           const newScale = state.layout.fitScale * clamped;
@@ -3206,12 +3719,14 @@
       // Units
       els.unitIn.addEventListener("click", () => {
         state.unit = "in";
+        populateGarmentSizeOptions();
         saveSettings();
         updateUI();
         drawPreview();
       });
       els.unitCm.addEventListener("click", () => {
         state.unit = "cm";
+        populateGarmentSizeOptions();
         saveSettings();
         updateUI();
         drawPreview();
@@ -3344,7 +3859,34 @@
       // Workspace Zoom, Pan & Garment Overlay Controls
       els.selectGarment.addEventListener("change", () => {
         state.garmentOverlay = els.selectGarment.value;
+        if (state.garmentOverlay !== "none" && GARMENT_CATALOG[state.garmentOverlay]) {
+          const entry = GARMENT_CATALOG[state.garmentOverlay];
+          if (!Object.prototype.hasOwnProperty.call(entry.sizes, state.garmentSize)) {
+            state.garmentSize = entry.defaultSize;
+          }
+        }
+        populateGarmentSizeOptions();
+        state.zoom = 1.0;
+        state.panX = 0;
+        state.panY = 0;
         saveSettings();
+        updateUI();
+        drawPreview();
+      });
+      els.selectGarmentSize.addEventListener("change", () => {
+        state.garmentSize = els.selectGarmentSize.value;
+        saveSettings();
+        updateUI();
+        drawPreview();
+      });
+      els.btnMoveDesign.addEventListener("click", () => {
+        state.moveDesignMode = !state.moveDesignMode;
+        updateUI();
+      });
+      els.btnCenterDesign.addEventListener("click", () => {
+        state.designOffsetXIn = 0;
+        state.designOffsetYIn = 0;
+        updateUI();
         drawPreview();
       });
       els.btnZoomIn.addEventListener("click", () => setZoom(state.zoom * 1.25));
