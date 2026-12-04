@@ -31,8 +31,8 @@ An offline, browser-based tool for splitting large designs and stencils across m
   - Optional PDF compression (150 DPI vs. 300 DPI print quality).
 - **Interactive Workspace**:
   - Live preview with page count, max tile size, and effective DPI stats.
-  - Garment Size Reference Overlays (Adult T-Shirt 20" × 28", Hoodie Back 22" × 27", Tote Bag 15" × 16").
-  - Zoom/pan controls and automatic preference persistence via `localStorage`.
+  - Garment Size Reference Overlays (10 garment types including T-Shirts, Long Sleeves, Hoodies Front/Back, Crewnecks, Tanks, Youth Tees, Tote Bags, Aprons, and Throw Pillows with multi-size presets).
+  - Interactive garment placement: drag your design directly on the garment with magnetic center snapping and top-offset readouts, plus extended zoom (`10%`–`800%`), pan controls, and automatic preference persistence via `localStorage`.
 
 ## Requirements / Dependencies
 
@@ -59,4 +59,7 @@ When opened over `https://` (such as GitHub Pages) or `http://localhost`, you ca
 
 ## License
 
-This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+This project is dual-licensed:
+
+- **Open Source:** Licensed under the [GNU Affero General Public License v3.0](LICENSE) (GNU AGPLv3).
+- **Commercial License:** For proprietary, closed-source, or commercial licensing without AGPLv3 source-disclosure obligations, please contact `@zadrian9`.
