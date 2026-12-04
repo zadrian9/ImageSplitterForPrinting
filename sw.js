@@ -4,7 +4,7 @@
  */
 
 const PREFIX = "image-splitter-pwa-";
-const CACHE_NAME = PREFIX + "v2";
+const CACHE_NAME = PREFIX + "v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -55,13 +55,13 @@ self.addEventListener("fetch", (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match("./index.html"))
+        .catch(() => caches.match("./index.html", { ignoreSearch: true, cacheName: CACHE_NAME }))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then((cachedResponse) => {
+    caches.match(req, { cacheName: CACHE_NAME }).then((cachedResponse) => {
       if (cachedResponse) {
         fetch(req)
           .then((networkResponse) => {

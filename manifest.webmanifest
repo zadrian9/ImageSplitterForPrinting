@@ -1,10 +1,10 @@
 {
-  "id": "./",
+  "id": "/ImageSplitterForPrinting/",
   "name": "Stencil & Print Image Splitter",
   "short_name": "Image Splitter",
   "description": "An offline, browser-based tool for splitting large designs and stencils across multiple printable pages with interactive seam placement, overlap margins, alignment marks, and multi-page PDF export.",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/ImageSplitterForPrinting/",
+  "scope": "/ImageSplitterForPrinting/",
   "display": "standalone",
   "background_color": "#0b1120",
   "theme_color": "#0b1120",
