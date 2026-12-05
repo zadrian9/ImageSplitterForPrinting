@@ -124,7 +124,7 @@
     }
 
     .mobile-only {
-      display: none;
+      display: none !important;
     }
 
     .btn-label-short {
@@ -718,6 +718,16 @@
       }
     }
 
+    @media (min-width: 861px) {
+      .sidebar.collapsed {
+        display: none;
+      }
+      .drawer-backdrop,
+      .drawer-backdrop.open {
+        display: none;
+      }
+    }
+
     @media (max-width: 860px) {
       .topbar {
         padding: 0 10px;
@@ -837,7 +847,7 @@
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
-        <button type="button" class="btn btn-sm mobile-only" id="btnMobileSettings" aria-label="Toggle Settings Drawer">&#9776; Settings</button>
+        <button type="button" class="btn btn-sm" id="btnMobileSettings" aria-label="Toggle Settings Panel" title="Toggle Settings Panel" aria-expanded="true">&#9776; Settings</button>
         <div class="brand-icon" aria-hidden="true">#</div>
         <span class="brand-title">Stencil &amp; Print Image Splitter</span>
         <span class="brand-badge">100% Offline</span>
@@ -1344,6 +1354,7 @@
         pinch: null,
         nudgeFast: false,
         drawerOpen: false,
+        desktopSidebarOpen: true,
         canNativeShare: false,
         layout: null
       };
@@ -1528,10 +1539,34 @@
         return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
       }
 
+      function isMobileViewport() {
+        return window.innerWidth <= 860;
+      }
+
+      function syncSidebarViewport() {
+        if (isMobileViewport()) {
+          els.sidebar.classList.remove("collapsed");
+          els.sidebar.classList.toggle("open", state.drawerOpen);
+          els.drawerBackdrop.classList.toggle("open", state.drawerOpen);
+          els.btnMobileSettings.setAttribute("aria-expanded", String(state.drawerOpen));
+        } else {
+          state.drawerOpen = false;
+          els.sidebar.classList.remove("open");
+          els.drawerBackdrop.classList.remove("open");
+          els.sidebar.classList.toggle("collapsed", !state.desktopSidebarOpen);
+          els.btnMobileSettings.setAttribute("aria-expanded", String(state.desktopSidebarOpen));
+        }
+      }
+
       function setDrawerOpen(open) {
-        state.drawerOpen = Boolean(open);
-        els.sidebar.classList.toggle("open", state.drawerOpen);
-        els.drawerBackdrop.classList.toggle("open", state.drawerOpen);
+        if (isMobileViewport()) {
+          state.drawerOpen = Boolean(open);
+          syncSidebarViewport();
+        } else {
+          state.desktopSidebarOpen = Boolean(open);
+          syncSidebarViewport();
+          resizeCanvas();
+        }
       }
 
       function detectNativePdfShare() {
@@ -3613,8 +3648,14 @@
       /* =======================================================================
          EVENT LISTENERS
          ======================================================================= */
-      // Mobile Settings Drawer
-      els.btnMobileSettings.addEventListener("click", () => setDrawerOpen(!state.drawerOpen));
+      // Settings Sidebar / Mobile Drawer Toggle
+      els.btnMobileSettings.addEventListener("click", () => {
+        if (isMobileViewport()) {
+          setDrawerOpen(!state.drawerOpen);
+        } else {
+          setDrawerOpen(!state.desktopSidebarOpen);
+        }
+      });
       els.btnCloseDrawer.addEventListener("click", () => setDrawerOpen(false));
       els.drawerBackdrop.addEventListener("click", () => setDrawerOpen(false));
 
@@ -3948,15 +3989,14 @@
 
       // Responsive Canvas Resize
       window.addEventListener("resize", () => {
-        if (window.innerWidth > 860 && state.drawerOpen) {
-          setDrawerOpen(false);
-        }
+        syncSidebarViewport();
         resizeCanvas();
       });
 
       // Initial Boot
       detectNativePdfShare();
       loadSettings();
+      syncSidebarViewport();
       updateUI();
       resizeCanvas();
     })();
